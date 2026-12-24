@@ -45,7 +45,12 @@
   <section id="activity" hidden aria-label="Care activity"></section>
   <div id="toast" role="status" aria-live="polite"></div>
 </main>
-<dialog id="modal" aria-labelledby="heading"><div class="page"></div></dialog>
+<dialog id="modal" aria-labelledby="heading">
+  <form class="dialog-dismiss" method="dialog">
+    <button type="submit" class="close" id="dismiss" aria-label="Close" title="Close">×</button>
+  </form>
+  <div class="page"></div>
+</dialog>
 <noscript>Switch on JavaScript to play Petal Cottage.</noscript>
 <script src="icons.js"></script>
 <script src="hats.js"></script>

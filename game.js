@@ -3,6 +3,7 @@
 const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
 const C=window.Cottage, icon=window.petIcon, hat=window.petHat, A=window.PetAudio;
 const home=$('#home'), pet=$('#stroke'), wish=$('#wish'), modal=$('#modal'), page=$('.page'), area=$('#activity');
+const dismiss=$('#dismiss');
 const key='petal-cottage.uk.v1', motion=matchMedia('(prefers-reduced-motion: reduce)');
 let state=C.create(), saved=true, busy='', cleanup, returnFocus, animationTimer, toastTimer;
 try{
@@ -24,7 +25,10 @@ function save(){
   try{localStorage.setItem(key,JSON.stringify(state));saved=true}
   catch{saved=false}
 }
-function sound(id){A.play(id,kind())}
+// Optional sound feedback must never interrupt a button's action.
+function sound(id){
+  try { A.play(id,kind()) } catch { /* Audio may be unavailable in a preview. */ }
+}
 document.addEventListener('pointerdown',()=>A.unlock(),{passive:true});
 document.addEventListener('keydown',()=>A.unlock());
 function toast(html,ms=2100){
@@ -79,6 +83,8 @@ function refresh(){
   const thought={play:b.gameWish,feed:'Is it teatime yet?',clean:kind()==='dog'?'Time for a wash?':'A little tidy-up?',cuddle:'A cuddle, please!',sleep:'Ready for bed!'};
   wish.innerHTML=icon(actions[due][0])+'<span>'+thought[due]+'</span>';wish.dataset.care=due;
   $$('.hud button[data-icon]').forEach(el=>{if(!el.querySelector('svg'))el.insertAdjacentHTML('afterbegin',icon(el.dataset.icon))});
+  bindControls($('.hud'));
+  wish.onclick=activate;
 }
 function jump(cls='bounce'){
   pet.className='';void pet.offsetWidth;pet.className=cls;
@@ -130,8 +136,8 @@ function care(a){
 }
 function start(a){
   busy=a;area.hidden=false;home.classList.add('busy');$('.hud').inert=true;
-  area.innerHTML='<button class="shell round cancel" aria-label="Return home">'+icon('close')+'</button>';
-  $('.cancel').onclick=()=>{sound('tap');endActivity();pet.focus({preventScroll:true})};
+  area.innerHTML='<button type="button" class="shell round cancel" aria-label="Return home">'+icon('close')+'</button>';
+  $('.cancel').onclick=()=>{endActivity();pet.focus({preventScroll:true});sound('tap')};
   sound('tap');
 }
 function prompt(message,i){
@@ -233,19 +239,27 @@ function play(){
 function show(title,html='',i='',gameLabel=''){
   if(!modal.open)returnFocus=document.activeElement;
   toast('');
-  page.innerHTML='<button class="close" data-open="close" aria-label="Close">'+icon('close')+'</button>'+
-    (gameLabel?'<div class="play-root"></div>':'<h2 id="heading">'+(i?icon(i):'')+title+'</h2>'+html);
+  page.innerHTML=gameLabel?'<div class="play-root"></div>':'<h2 id="heading">'+(i?icon(i):'')+title+'</h2>'+html;
+  bindControls(page);
   if(gameLabel){modal.setAttribute('aria-label',gameLabel);modal.removeAttribute('aria-labelledby')}
   else{modal.setAttribute('aria-labelledby','heading');modal.removeAttribute('aria-label')}
   if(!modal.open)modal.showModal();
   page.scrollTop=0;
-  $('.close').focus({preventScroll:true});
+  dismiss.focus({preventScroll:true});
+}
+function clearDialogue(){
+  const stop=cleanup, focus=returnFocus;
+  cleanup=null;returnFocus=null;
+  try { stop?.() }
+  finally {
+    page.innerHTML='';
+    if(focus?.isConnected)focus.focus({preventScroll:true});
+  }
 }
 function closeModal(){
   if(!modal.open)return;
-  if(cleanup){cleanup();cleanup=null}
-  modal.close();page.innerHTML='';
-  if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true});
+  modal.close();
+  clearDialogue();
 }
 function button(text,dest,cls=''){return '<button class="cta '+cls+'" data-open="'+dest+'">'+text+'</button>'}
 function pets(){
@@ -354,12 +368,19 @@ function shop(id=animal().hat){
     '<button class="hat-tile '+(!id?'selected':'')+'" data-hat="">'+icon('close')+'No hat</button></div><p>Try one on. Every hat you buy fits all five friends.</p>','shop');
 }
 const views={pets,shop,day,settings:options,help,book:()=>journal(),name:naming,photo:()=>photo(),album:()=>journal('album'),close:closeModal,nap:()=>{closeModal();sleep()}};
-document.addEventListener('click',event=>{
-  const btn=event.target.closest('button');
-  if(!btn||btn.disabled||busy)return;
+// Bind at the button itself. A click on its label or icon has the same
+// currentTarget and does not need to reach a document-level listener.
+function bindControls(container){
+  for(const btn of container.querySelectorAll('button')){
+    if(btn.type!=='submit'||!btn.form)btn.onclick=activate;
+  }
+}
+function activate(event){
+  const btn=event.currentTarget;
+  if(btn.disabled||busy)return;
   const d=btn.dataset;
   if(d.care){closeModal();care(d.care)}
-  else if(d.open){sound('tap');views[d.open]?.()}
+  else if(d.open){views[d.open]?.();sound('tap')}
   else if(d.pet){
     state.current=d.pet;save();refresh();closeModal();jump();sound('hello');toast('Hello, '+name()+'!');
   }else if(d.toggle){
@@ -372,6 +393,19 @@ document.addEventListener('click',event=>{
     const isNew=d.wear&&!state.owned.includes(d.wear);
     if(C.wear(state,d.wear)){save();refresh();closeModal();sound(isNew?'coin':'chime');scatter('star');toast(isNew?'Added to your collection!':'Looking good!')}
   }
+}
+// Keep the same dismissal target during navigation and while content scrolls.
+// The native dialog form remains a fallback if a click handler is unavailable.
+dismiss.innerHTML=icon('close');
+dismiss.onclick=e=>{
+  e.stopPropagation();
+  closeModal();
+  e.preventDefault();
+  sound('tap');
+};
+modal.addEventListener('close',()=>{
+  // A queued close event may arrive after another dialogue has already opened.
+  if(!modal.open && page.firstElementChild)clearDialogue();
 });
 modal.addEventListener('cancel',e=>{e.preventDefault();closeModal()});
 modal.addEventListener('click',e=>{if(e.target===modal)closeModal()});
